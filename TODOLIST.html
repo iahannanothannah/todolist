@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>冒險者公會 - 傳奇看板</title>
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+    <style>
+        :root {
+            --bg: #FFFDF9;
+            --paper-light: #FFFFFF;
+            --input-bg: #FCF8F0;
+            --deep-red: #780000;
+            --bright-red: #C1121F;
+            --dark-blue: #003049;
+            --light-blue: #669BBC;
+        }
+        body { 
+            background: #EAE2D6; 
+            font-family: "DFKai-SB", "標楷體", serif; 
+            display: flex; justify-content: center; padding: 20px; color: var(--dark-blue);
+        }
+        .guild-board { 
+            background: var(--bg); 
+            width: 100%; max-width: 650px; 
+            padding: 30px; border-radius: 4px; 
+            border: 6px double var(--deep-red);
+            box-shadow: 0 10px 40px rgba(0,0,0,0.1);
+        }
+        h1 { text-align: center; color: var(--deep-red); border-bottom: 1px solid var(--deep-red); padding-bottom: 15px; font-size: 2.2rem; }
+        
+        .status-panel { 
+            display: flex; justify-content: space-around; 
+            background: var(--deep-red); color: #FFF; 
+            padding: 15px; margin-bottom: 25px; border-radius: 4px;
+        }
+        .stat-box { text-align: center; }
+        .stat-value { font-size: 24px; font-weight: bold; color: var(--bg); }
+
+        .section { margin-bottom: 30px; }
+        .section-title { font-weight: bold; font-size: 1.3rem; color: var(--deep-red); margin-bottom: 12px; border-left: 5px solid var(--deep-red); padding-left: 10px; }
+
+        .input-group { 
+            background: var(--input-bg); 
+            padding: 15px; border: 1px solid #E0D5C1; 
+            border-radius: 4px; margin-bottom: 20px; 
+        }
+        input, select { 
+            padding: 8px; border: 1px solid #CCC; 
+            background: white; font-family: inherit; 
+            margin: 5px 2px; border-radius: 3px;
+        }
+        button { cursor: pointer; border: none; padding: 8px 15px; font-family: inherit; font-weight: bold; transition: 0.2s; color: white; border-radius: 3px; }
+        .btn-main { background: var(--dark-blue); }
+        .btn-complete { background: var(--light-blue); }
+        .btn-danger { background: var(--bright-red); }
+        .btn-disabled { background: #ccc !important; cursor: not-allowed; }
+
+        .task-card { 
+            background: var(--paper-light); border: 1px solid #D0C5B0; 
+            margin-bottom: 15px; padding: 15px; border-radius: 4px;
+        }
+        .task-header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 1px solid #F0F0F0; padding-bottom: 10px; }
+        
+        .subtask-area { margin-top: 10px; padding-left: 20px; }
+        .subtask-item { display: flex; align-items: center; gap: 8px; font-size: 0.95rem; margin-bottom: 5px; color: #444; }
+        .subtask-input-row { display: flex; gap: 5px; margin-top: 10px; }
+
+        .shop-item { 
+            border: 1px solid #D0C5B0; background: var(--paper-light); 
+            padding: 12px; margin-bottom: 8px; 
+            display: flex; justify-content: space-between; align-items: center; 
+            border-radius: 4px;
+        }
+        .rank-tag { font-size: 12px; color: #888; margin-left: 10px; }
+    </style>
+</head>
+<body>
+
+<div class="guild-board">
+    <h1>⚔️ 冒險者公會：傳奇看板 ⚔️</h1>
+
+    <div class="status-panel">
+        <div class="stat-box"><div>冒險階級</div><div class="stat-value">LV <span id="level">1</span></div></div>
+        <div class="stat-box"><div>累積經驗</div><div class="stat-value"><span id="score">0</span> 分</div></div>
+    </div>
+
+    <div class="section">
+        <div class="section-title">📜 刊登新委託</div>
+        <div class="input-group">
+            <input type="text" id="task-name" placeholder="委託名稱..." style="width: 55%;">
+            <input type="date" id="task-date" style="width: 25%;">
+            <select id="task-xp">
+                <option value="2">簡單 (+2)</option>
+                <option value="5">普通 (+5)</option>
+                <option value="10">困難 (+10)</option>
+            </select>
+            <button class="btn-main" onclick="addTask()" style="width: 100%; margin-top: 10px;">發布委託</button>
+        </div>
+        <div id="task-list"></div>
+    </div>
+
+    <div class="section">
+        <div class="section-title">⚖️ 戰利品與贖罪</div>
+        <div class="input-group">
+            <input type="text" id="shop-name" placeholder="項目名稱..." style="width: 40%;">
+            <input type="number" id="shop-cost" placeholder="點數" style="width: 20%;">
+            <input type="number" id="shop-level" placeholder="最低等級" style="width: 20%;">
+            <button class="btn-main" onclick="addShopItem()" style="width: 100%; margin-top: 10px;">新增項目</button>
+        </div>
+        <div id="shop-list"></div>
+    </div>
+</div>
+
+<script>
+    let data = JSON.parse(localStorage.getItem('advData_clean_v1')) || {
+        score: 0,
+        tasks: [],
+        shopItems: []
+    };
+
+    function save() {
+        localStorage.setItem('advData_clean_v1', JSON.stringify(data));
+        render();
+    }
+
+    function getPlayerLevel() {
+        return Math.max(1, Math.floor(data.score / 20) + 1);
+    }
+
+    function addTask() {
+        const name = document.getElementById('task-name').value;
+        const date = document.getElementById('task-date').value;
+        const xp = parseInt(document.getElementById('task-xp').value);
+        if (!name) return;
+        data.tasks.push({ name, date, xp, subtasks: [] });
+        document.getElementById('task-name').value = '';
+        save();
+    }
+
+    function addSubTask(taskIndex) {
+        const input = document.getElementById(`sub-input-${taskIndex}`);
+        if (!input.value) return;
+        data.tasks[taskIndex].subtasks.push({ name: input.value, done: false });
+        input.value = '';
+        save();
+    }
+
+    function toggleSubTask(tIdx, sIdx) {
+        data.tasks[tIdx].subtasks[sIdx].done = !data.tasks[tIdx].subtasks[sIdx].done;
+        save();
+    }
+
+    function completeTask(index) {
+        data.score += data.tasks[index].xp;
+        data.tasks.splice(index, 1);
+        confetti({ particleCount: 150, spread: 70, origin: { y: 0.6 }, colors: ['#780000', '#669BBC'] });
+        save();
+    }
+
+    function failTask(index) {
+        const penalty = data.tasks[index].xp;
+        if(confirm(`確定放棄委託嗎？這將扣除 ${penalty} 分！`)) {
+            data.score -= penalty;
+            data.tasks.splice(index, 1);
+            save();
+        }
+    }
+
+    function addShopItem() {
+        const name = document.getElementById('shop-name').value;
+        const cost = parseInt(document.getElementById('shop-cost').value) || 0;
+        const minLv = parseInt(document.getElementById('shop-level').value) || 1;
+        if (!name) return;
+        data.shopItems.push({ name, cost, minLv });
+        document.getElementById('shop-name').value = '';
+        document.getElementById('shop-cost').value = '';
+        document.getElementById('shop-level').value = '';
+        save();
+    }
+
+    function useItem(index) {
+        const item = data.shopItems[index];
+        const playerLevel = getPlayerLevel();
+
+        if (playerLevel < item.minLv) {
+            alert(`你的等級不足！需要 LV ${item.minLv} 才能執行此項目。`);
+            return;
+        }
+
+        if (item.cost > 0) {
+            if (data.score < item.cost) return alert("點數不足！");
+            data.score -= item.cost;
+            alert(`兌換成功：${item.name}`);
+        } else {
+            data.score += item.cost;
+            alert(`執行成功：${item.name}，扣除 ${Math.abs(item.cost)} 分！`);
+        }
+        save();
+    }
+
+    function deleteItem(list, index) {
+        data[list].splice(index, 1);
+        save();
+    }
+
+    function render() {
+        const playerLevel = getPlayerLevel();
+        document.getElementById('score').innerText = data.score;
+        document.getElementById('level').innerText = playerLevel;
+
+        const taskList = document.getElementById('task-list');
+        taskList.innerHTML = data.tasks.map((t, i) => `
+            <div class="task-card">
+                <div class="task-header">
+                    <div>
+                        <strong>【委託】${t.name}</strong><br>
+                        <small style="color:var(--light-blue)">期限：${t.date || '未定'} | 賞金：${t.xp} 分</small>
+                    </div>
+                    <div>
+                        <button class="btn-complete" onclick="completeTask(${i})">結案</button>
+                        <button class="btn-danger" style="font-size: 12px; padding: 5px 10px;" onclick="failTask(${i})">放棄</button>
+                    </div>
+                </div>
+                <div class="subtask-area">
+                    ${t.subtasks.map((st, si) => `
+                        <div class="subtask-item">
+                            <input type="checkbox" ${st.done ? 'checked' : ''} onchange="toggleSubTask(${i}, ${si})">
+                            <span style="${st.done ? 'text-decoration: line-through; color: #999;' : ''}">${st.name}</span>
+                        </div>
+                    `).join('')}
+                    <div class="subtask-input-row">
+                        <input type="text" id="sub-input-${i}" placeholder="小步驟..." style="flex:1; font-size:12px;">
+                        <button class="btn-main" style="padding: 2px 10px;" onclick="addSubTask(${i})">＋</button>
+                    </div>
+                </div>
+            </div>
+        `).join('');
+
+        const shopList = document.getElementById('shop-list');
+        shopList.innerHTML = data.shopItems.map((item, i) => {
+            const canUse = playerLevel >= item.minLv;
+            return `
+                <div class="shop-item" style="opacity: ${canUse ? 1 : 0.6}">
+                    <div>
+                        <span>${item.cost < 0 ? '💀' : '🏮'} ${item.name} (${item.cost} 分)</span>
+                        <div class="rank-tag">需求：LV ${item.minLv}</div>
+                    </div>
+                    <div>
+                        <button class="${item.cost < 0 ? 'btn-danger' : 'btn-complete'} ${canUse ? '' : 'btn-disabled'}" 
+                                onclick="useItem(${i})">
+                            ${item.cost < 0 ? '執行' : '兌換'}
+                        </button>
+                        <button style="background:none; color:#AAA; font-size:12px; border:none; cursor:pointer; margin-left:10px;" onclick="deleteItem('shopItems', ${i})">✕</button>
+                    </div>
+                </div>
+            `;
+        }).join('');
+    }
+    render();
+</script>
+</body>
+</html>
